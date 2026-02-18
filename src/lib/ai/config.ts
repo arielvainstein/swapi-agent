@@ -3,14 +3,18 @@
  * AI provider setup and model configuration
  */
 
-import { openai } from "@ai-sdk/openai";
+import { ollama } from "ollama-ai-provider"
 
 /**
  * AI Model Configuration
  */
 export const AI_CONFIG = {
   // Model selection
-  model: openai("gpt-4o-mini"), // Fast and cost-effective model
+  model: ollama("mistral"), // Fast and cost-effective model
+
+  // RAG: embedding model for semantic search (used by retrieve.ts and generate script)
+  // Uses Ollama nomic-embed-text (no API key). Run: ollama pull nomic-embed-text
+  embeddingModel: ollama.embedding("nomic-embed-text"),
 
   // Model parameters
   temperature: 0.7, // Balance between creativity and consistency
@@ -87,4 +91,33 @@ export function getContextAwarePrompt(pageContext?: string): string {
 The user is currently viewing: ${pageContext}
 
 You can reference this context in your responses and provide relevant suggestions or additional information about what they're looking at.`;
+}
+
+/**
+ * RAG Step 4: Inject retrieved context into the system prompt
+ *
+ * Builds a "Retrieved context" section from the top-k movie synopses
+ * so the model can answer using this knowledge without hallucinating.
+ */
+export function getSystemPromptWithRag(
+  basePrompt: string,
+  ragChunks: Array<{ title: string; text: string }>
+): string {
+  if (ragChunks.length === 0) return basePrompt;
+
+  const ragSection = ragChunks
+    .map(
+      (c) => `### ${c.title}\n${c.text}`
+    )
+    .join("\n\n");
+
+  return `${basePrompt}
+
+## Retrieved context (movie synopses)
+
+Use the following summaries when the user asks about plot, story, or what happens in a film. Prefer this over general knowledge.
+
+${ragSection}
+
+When answering about movies, cite or reference the above when relevant.`;
 }

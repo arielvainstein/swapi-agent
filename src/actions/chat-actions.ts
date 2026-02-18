@@ -7,8 +7,14 @@
 
 import { streamText } from "ai";
 import { createStreamableValue } from "ai/rsc";
-import { AI_CONFIG, SYSTEM_PROMPT, getContextAwarePrompt } from "@/lib/ai/config";
+import {
+  AI_CONFIG,
+  SYSTEM_PROMPT,
+  getContextAwarePrompt,
+  getSystemPromptWithRag,
+} from "@/lib/ai/config";
 import { swapiTools } from "@/lib/ai/tools";
+import { retrieve } from "@/lib/rag/retrieve";
 
 /**
  * Message type for chat
@@ -50,12 +56,25 @@ export async function askAgent(
      * Learning notes: If no page context is provided, the AI agent
      * will use the default system prompt.
      * Sharing context between the AI agent and the user is important
-     * for the AI agent to understand the user's intent and provide 
+     * for the AI agent to understand the user's intent and provide
      * relevant information.
+     *
+     * RAG: We retrieve relevant movie synopses for the last user message
+     * and inject them into the system prompt so the model can answer
+     * from this context (e.g. "What happens in Empire Strikes Back?").
      */
-    const systemPrompt = pageContext
+    const lastUserContent =
+      messages.filter((m) => m.role === "user").pop()?.content ?? "";
+    const ragChunks = await retrieve(lastUserContent, 3);
+    // Log RAG retrieval (remove or guard with NODE_ENV if you don't want this in prod)
+    if (ragChunks.length > 0) {
+      console.log("[RAG] Query:", lastUserContent.slice(0, 60) + (lastUserContent.length > 60 ? "…" : ""));
+      console.log("[RAG] Retrieved:", ragChunks.map((c) => `${c.title} (${(c.similarity * 100).toFixed(0)}%)`).join(", "));
+    }
+    const basePrompt = pageContext
       ? getContextAwarePrompt(pageContext)
       : SYSTEM_PROMPT;
+    const systemPrompt = getSystemPromptWithRag(basePrompt, ragChunks);
 
     // Start streaming response in background
     (async () => {
